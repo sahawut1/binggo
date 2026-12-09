@@ -644,11 +644,18 @@
       const chosenNumber = available[chosenIndex];
 
       const speedDurations = {
+        off: 0,
         fast: 450,
         normal: 1000,
         dramatic: 2150,
       };
-      const duration = speedDurations[this.settings.spinSpeed] || 1000;
+      const duration = speedDurations[this.settings.spinSpeed] ?? 1000;
+
+      if (duration <= 0) {
+        this.finalizeDraw(chosenNumber);
+        return;
+      }
+
       const startTime = performance.now();
 
       this.el.orbRing.classList.remove('pop');
@@ -688,7 +695,7 @@
 
     finalizeDraw(chosenNumber) {
       this.spinTimer = null;
-      this.el.orbRing.classList.remove('spinning');
+      this.el.orbRing.classList.remove('spinning', 'pop');
 
       // Double-check duplicate safety before pushing
       if (!this.state.drawnNumbers.includes(chosenNumber)) {
@@ -702,19 +709,22 @@
       this.isDrawing = false;
       this.renderAll();
 
-      // Trigger landing pop animation
-      void this.el.orbRing.offsetWidth;
-      this.el.orbRing.classList.add('pop');
+      const isNoAnim = this.settings.spinSpeed === 'off';
+      if (!isNoAnim) {
+        // Trigger landing pop animation
+        void this.el.orbRing.offsetWidth;
+        this.el.orbRing.classList.add('pop');
+      }
 
       // Audio chime + confetti
       const orbRect = this.el.orbRing.getBoundingClientRect();
       if (isRoundComplete) {
         this.soundFx.playCompleteFanfare();
-        this.confetti.launch(110, orbRect);
+        if (!isNoAnim) this.confetti.launch(110, orbRect);
         this.stopAutoDraw();
       } else {
         this.soundFx.playRevealChime();
-        this.confetti.launch(40, orbRect);
+        if (!isNoAnim) this.confetti.launch(40, orbRect);
       }
 
       // Speak via AI after brief gap so chime doesn't mask the first word
@@ -727,12 +737,13 @@
       this.el.speechPreviewText.textContent = displayText;
 
       if (this.settings.voiceEnabled) {
+        const speechDelay = this.settings.sfxEnabled ? 130 : 20;
         this.speechTriggerTimer = setTimeout(() => {
           this.speechTriggerTimer = null;
           this.speakText(speechText, () => {
             this.scheduleAutoDrawIfActive();
           });
-        }, 130);
+        }, speechDelay);
       } else {
         this.scheduleAutoDrawIfActive();
       }
