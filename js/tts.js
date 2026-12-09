@@ -28,7 +28,7 @@
    * Builds the spoken script and display text for a drawn number.
    */
   function buildAnnouncement(num, options = {}, drawIndex = 1) {
-    const phraseStyle = options.phraseStyle || 'standard';
+    const phraseStyle = options.phraseStyle || 'numberOnly';
     const speakDigits = Boolean(options.speakDigits);
     const bandInfo = getBandInfo(num);
 
@@ -53,7 +53,7 @@
         break;
       case 'numberOnly':
         speechText = `${num}`;
-        displayText = `หมายเลข ${num}`;
+        displayText = `ตัวเลขที่ออก: ${num}`;
         break;
       case 'bingo':
         speechText = `${bandInfo.thai} ${num}`;

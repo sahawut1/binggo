@@ -3,7 +3,8 @@
 
   const TOTAL_NUMBERS = 75;
   const STATE_STORAGE_KEY = 'luckyDraw175_state_v1';
-  const SETTINGS_STORAGE_KEY = 'luckyDraw175_settings_v1';
+  const SETTINGS_STORAGE_KEY = 'luckyDraw175_settings_v2';
+  const LEGACY_SETTINGS_KEY = 'luckyDraw175_settings_v1';
 
   const BANDS = [
     { key: 'b', letter: 'B', start: 1, end: 15 },
@@ -23,11 +24,11 @@
     geminiApiKey: '',
     geminiVoice: 'Kore',
     geminiStyle: 'พูดภาษาไทยด้วยน้ำเสียงพิธีกรจับรางวัลที่สนุกสนาน ชัดเจน และตื่นเต้น',
-    phraseStyle: 'standard',
+    phraseStyle: 'numberOnly',
     speakDigits: false,
     bingoMode: false,
     spinSpeed: 'normal',
-    autoDelay: 3500,
+    autoDelay: 1000,
   };
 
   function cryptoRandomInt(maxExclusive) {
@@ -233,9 +234,27 @@
     loadSettings() {
       try {
         const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-        if (!raw) return { ...DEFAULT_SETTINGS };
-        const parsed = JSON.parse(raw);
-        return { ...DEFAULT_SETTINGS, ...parsed };
+        if (raw) {
+          return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+        }
+        // Carry over voice credentials/preferences from v1 while applying new v2 defaults
+        const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
+        if (legacyRaw) {
+          const legacy = JSON.parse(legacyRaw);
+          return {
+            ...DEFAULT_SETTINGS,
+            voiceEnabled: legacy.voiceEnabled ?? DEFAULT_SETTINGS.voiceEnabled,
+            sfxEnabled: legacy.sfxEnabled ?? DEFAULT_SETTINGS.sfxEnabled,
+            voiceEngine: legacy.voiceEngine || DEFAULT_SETTINGS.voiceEngine,
+            voiceURI: legacy.voiceURI || DEFAULT_SETTINGS.voiceURI,
+            speechRate: legacy.speechRate ?? DEFAULT_SETTINGS.speechRate,
+            speechPitch: legacy.speechPitch ?? DEFAULT_SETTINGS.speechPitch,
+            geminiApiKey: legacy.geminiApiKey || '',
+            geminiVoice: legacy.geminiVoice || DEFAULT_SETTINGS.geminiVoice,
+            geminiStyle: legacy.geminiStyle || DEFAULT_SETTINGS.geminiStyle,
+          };
+        }
+        return { ...DEFAULT_SETTINGS };
       } catch (_) {
         return { ...DEFAULT_SETTINGS };
       }
@@ -450,7 +469,7 @@
       });
 
       this.el.autoDelaySelect.addEventListener('change', () => {
-        this.settings.autoDelay = Number(this.el.autoDelaySelect.value) || 3500;
+        this.settings.autoDelay = Number(this.el.autoDelaySelect.value) || 1000;
         this.saveSettings();
       });
 
@@ -626,10 +645,10 @@
 
       const speedDurations = {
         fast: 450,
-        normal: 1150,
+        normal: 1000,
         dramatic: 2150,
       };
-      const duration = speedDurations[this.settings.spinSpeed] || 1150;
+      const duration = speedDurations[this.settings.spinSpeed] || 1000;
       const startTime = performance.now();
 
       this.el.orbRing.classList.remove('pop');
@@ -772,7 +791,7 @@
       if (this.isDrawing) return;
 
       if (speaking) {
-        this.updateStatusBadge('speaking', 'AI กำลังอ่านหมายเลข...');
+        this.updateStatusBadge('speaking', 'AI กำลังอ่านตัวเลข...');
       } else if (this.state.drawnNumbers.length >= TOTAL_NUMBERS) {
         this.updateStatusBadge('done', 'จับครบทั้ง 75 หมายเลขแล้ว');
       } else {
@@ -822,7 +841,7 @@
         this.stopAutoDraw();
         return;
       }
-      const delay = Number(this.settings.autoDelay) || 3500;
+      const delay = Number(this.settings.autoDelay) || 1000;
       this.autoDrawTimer = setTimeout(() => {
         this.autoDrawTimer = null;
         if (this.autoDrawActive && !this.isDrawing) {

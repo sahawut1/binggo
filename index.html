@@ -269,10 +269,10 @@
           <div class="setting-group">
             <label class="setting-label" for="phraseStyleSelect">รูปแบบประโยคที่ AI อ่าน</label>
             <select id="phraseStyleSelect" class="setting-input">
+              <option value="numberOnly">อ่านเฉพาะตัวเลข (“42”)</option>
               <option value="standard">กระชับชัดเจน (“หมายเลข 42”)</option>
               <option value="host">สไตล์พิธีกร (“หมายเลขที่ออก ได้แก่ 42”)</option>
               <option value="repeat">อ่านย้ำสองรอบ (“หมายเลข 42... ย้ำอีกครั้ง 42”)</option>
-              <option value="numberOnly">อ่านเฉพาะตัวเลข (“42”)</option>
               <option value="bingo">สไตล์บิงโก (“เอ็น 42”)</option>
             </select>
           </div>
@@ -281,7 +281,7 @@
             <label class="setting-label" for="spinSpeedSelect">ความเร็วแอนิเมชันการสุ่ม</label>
             <select id="spinSpeedSelect" class="setting-input">
               <option value="fast">เร็ว (0.5 วินาที)</option>
-              <option value="normal">ปกติ (1.2 วินาที)</option>
+              <option value="normal">ปกติ (1 วินาที)</option>
               <option value="dramatic">ลุ้นระทึก (2.2 วินาที)</option>
             </select>
           </div>
@@ -291,6 +291,7 @@
           <div class="setting-group">
             <label class="setting-label" for="autoDelaySelect">หน่วงเวลาก่อนจับอัตโนมัติถัดไป</label>
             <select id="autoDelaySelect" class="setting-input">
+              <option value="1000">1 วินาที หลัง AI พูดจบ</option>
               <option value="2000">2 วินาที หลัง AI พูดจบ</option>
               <option value="3500">3.5 วินาที หลัง AI พูดจบ</option>
               <option value="5000">5 วินาที หลัง AI พูดจบ</option>
