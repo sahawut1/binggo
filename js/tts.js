@@ -1,0 +1,436 @@
+(function (global) {
+  'use strict';
+
+  const THAI_DIGITS = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
+  const BINGO_BANDS = [
+    { max: 15, letter: 'B', thai: 'บี', band: 'b' },
+    { max: 30, letter: 'I', thai: 'ไอ', band: 'i' },
+    { max: 45, letter: 'N', thai: 'เอ็น', band: 'n' },
+    { max: 60, letter: 'G', thai: 'จี', band: 'g' },
+    { max: 75, letter: 'O', thai: 'โอ', band: 'o' },
+  ];
+
+  function getBandInfo(num) {
+    for (const item of BINGO_BANDS) {
+      if (num <= item.max) return item;
+    }
+    return BINGO_BANDS[4];
+  }
+
+  function digitsToThaiWords(num) {
+    return String(num)
+      .split('')
+      .map((ch) => THAI_DIGITS[Number(ch)] ?? ch)
+      .join(' ');
+  }
+
+  /**
+   * Builds the spoken script and display text for a drawn number.
+   */
+  function buildAnnouncement(num, options = {}, drawIndex = 1) {
+    const phraseStyle = options.phraseStyle || 'standard';
+    const speakDigits = Boolean(options.speakDigits);
+    const bandInfo = getBandInfo(num);
+
+    let speechText = '';
+    let displayText = '';
+
+    switch (phraseStyle) {
+      case 'host': {
+        const templates = [
+          `หมายเลขที่ออก ได้แก่ หมายเลข ${num}`,
+          `เลขที่จับได้คือ หมายเลข ${num}`,
+          `ขอเชิญพบกับ หมายเลข ${num}`,
+        ];
+        const chosen = templates[(Math.max(1, drawIndex) - 1) % templates.length];
+        speechText = chosen;
+        displayText = chosen;
+        break;
+      }
+      case 'repeat':
+        speechText = `หมายเลข ${num}... ย้ำอีกครั้ง หมายเลข ${num}`;
+        displayText = `หมายเลข ${num} (ย้ำอีกครั้ง ${num})`;
+        break;
+      case 'numberOnly':
+        speechText = `${num}`;
+        displayText = `หมายเลข ${num}`;
+        break;
+      case 'bingo':
+        speechText = `${bandInfo.thai} ${num}`;
+        displayText = `${bandInfo.letter} ${num} (${bandInfo.thai} ${num})`;
+        break;
+      case 'standard':
+      default:
+        speechText = `หมายเลข ${num}`;
+        displayText = `หมายเลข ${num}`;
+        break;
+    }
+
+    if (speakDigits && num >= 10) {
+      const digitWords = digitsToThaiWords(num);
+      speechText += `, ${digitWords}`;
+      displayText += ` — ${digitWords}`;
+    }
+
+    return { speechText, displayText, bandInfo };
+  }
+
+  /**
+   * Wraps raw linear 16-bit PCM bytes into a playable WAV Blob.
+   */
+  function pcmBase64ToWavBlob(base64Data, sampleRate = 24000) {
+    const binary = atob(base64Data);
+    const pcmLength = binary.length;
+    const buffer = new ArrayBuffer(44 + pcmLength);
+    const view = new DataView(buffer);
+
+    const writeString = (offset, str) => {
+      for (let i = 0; i < str.length; i += 1) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+    const blockAlign = numChannels * (bitsPerSample / 8);
+
+    writeString(0, 'RIFF');
+    view.setUint32(4, 36 + pcmLength, true);
+    writeString(8, 'WAVE');
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+    writeString(36, 'data');
+    view.setUint32(40, pcmLength, true);
+
+    const bytes = new Uint8Array(buffer, 44);
+    for (let i = 0; i < pcmLength; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  function parseSampleRateFromMime(mimeType) {
+    if (!mimeType) return 24000;
+    const match = /rate=(\d+)/i.exec(mimeType);
+    return match ? Number(match[1]) : 24000;
+  }
+
+  /**
+   * Ranks voices so natural Thai voices appear first.
+   */
+  function scoreVoice(voice) {
+    const lang = (voice.lang || '').toLowerCase();
+    const name = (voice.name || '').toLowerCase();
+    let score = 0;
+
+    if (lang.startsWith('th')) score += 1000;
+    else if (lang.startsWith('en')) score += 200;
+
+    if (name.includes('natural') || name.includes('neural') || name.includes('online')) score += 150;
+    if (name.includes('google')) score += 120;
+    if (name.includes('premwadee') || name.includes('niwat') || name.includes('pattara')) score += 100;
+    if (voice.default) score += 20;
+
+    return score;
+  }
+
+  class VoiceAnnouncer {
+    constructor() {
+      this.synth = global.speechSynthesis || null;
+      this.voices = [];
+      this.activeUtterance = null;
+      this.activeAudio = null;
+      this.activeObjectUrl = null;
+      this.activeAbortController = null;
+      this.speakTimer = null;
+      this.watchdogTimer = null;
+      this.speakSessionId = 0;
+      this.onVoicesUpdated = null;
+
+      if (this.synth) {
+        this.refreshVoices();
+        if (typeof this.synth.addEventListener === 'function') {
+          this.synth.addEventListener('voiceschanged', () => this.refreshVoices());
+        } else {
+          this.synth.onvoiceschanged = () => this.refreshVoices();
+        }
+      }
+    }
+
+    refreshVoices() {
+      if (!this.synth) {
+        this.voices = [];
+        return [];
+      }
+      const raw = this.synth.getVoices() || [];
+      this.voices = raw.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a));
+      if (typeof this.onVoicesUpdated === 'function') {
+        this.onVoicesUpdated(this.voices);
+      }
+      return this.voices;
+    }
+
+    getVoices() {
+      if (!this.voices.length) {
+        this.refreshVoices();
+      }
+      return this.voices;
+    }
+
+    getBestVoice(preferredVoiceURI) {
+      const voices = this.getVoices();
+      if (!voices.length) return null;
+      if (preferredVoiceURI) {
+        const matched = voices.find((v) => v.voiceURI === preferredVoiceURI || v.name === preferredVoiceURI);
+        if (matched) return matched;
+      }
+      return voices[0];
+    }
+
+    hasThaiVoice() {
+      return this.getVoices().some((v) => (v.lang || '').toLowerCase().startsWith('th'));
+    }
+
+    stop() {
+      this.speakSessionId += 1;
+
+      if (this.speakTimer) {
+        clearTimeout(this.speakTimer);
+        this.speakTimer = null;
+      }
+      if (this.watchdogTimer) {
+        clearTimeout(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
+      if (this.activeAbortController) {
+        this.activeAbortController.abort();
+        this.activeAbortController = null;
+      }
+      if (this.activeAudio) {
+        try {
+          this.activeAudio.pause();
+          this.activeAudio.src = '';
+        } catch (_) {
+          // ignore audio cleanup error
+        }
+        this.activeAudio = null;
+      }
+      if (this.activeObjectUrl) {
+        URL.revokeObjectURL(this.activeObjectUrl);
+        this.activeObjectUrl = null;
+      }
+      if (this.synth) {
+        try {
+          this.synth.cancel();
+        } catch (_) {
+          // ignore cancel error
+        }
+      }
+      this.activeUtterance = null;
+    }
+
+    /**
+     * Speaks a given script using either Gemini TTS or Web Speech API.
+     */
+    async speak(text, settings = {}, callbacks = {}) {
+      this.stop();
+      const sessionId = this.speakSessionId;
+      const { onStart, onEnd, onFallback } = callbacks;
+
+      if (settings.voiceEngine === 'gemini' && settings.geminiApiKey && settings.geminiApiKey.trim()) {
+        try {
+          await this.speakWithGemini(text, settings, sessionId, onStart, onEnd);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          if (sessionId !== this.speakSessionId) return;
+          if (typeof onFallback === 'function') {
+            onFallback(err);
+          }
+          // Fall through cleanly to Web Speech API
+        }
+      }
+
+      await this.speakWithWebSpeech(text, settings, sessionId, onStart, onEnd);
+    }
+
+    async speakWithGemini(text, settings, sessionId, onStart, onEnd) {
+      const apiKey = settings.geminiApiKey.trim();
+      const voiceName = settings.geminiVoice || 'Kore';
+      const stylePrompt = (settings.geminiStyle || 'พูดภาษาไทยด้วยน้ำเสียงพิธีกรที่ชัดเจน สนุกสนาน').trim();
+      const promptText = stylePrompt ? `${stylePrompt}: "${text}"` : text;
+
+      const controller = new AbortController();
+      this.activeAbortController = controller;
+
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent';
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [{ text: promptText }],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName,
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        throw new Error(`Gemini TTS error (${response.status}): ${errBody.slice(0, 120)}`);
+      }
+
+      const data = await response.json();
+      if (sessionId !== this.speakSessionId) return;
+
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const audioPart = parts.find((p) => p.inlineData && p.inlineData.data);
+      if (!audioPart) {
+        throw new Error('ไม่พบข้อมูลเสียงจาก Gemini TTS');
+      }
+
+      const sampleRate = parseSampleRateFromMime(audioPart.inlineData.mimeType);
+      const wavBlob = pcmBase64ToWavBlob(audioPart.inlineData.data, sampleRate);
+      const objectUrl = URL.createObjectURL(wavBlob);
+
+      this.activeAbortController = null;
+      this.activeObjectUrl = objectUrl;
+
+      await new Promise((resolve, reject) => {
+        const audio = new Audio(objectUrl);
+        this.activeAudio = audio;
+
+        const finish = () => {
+          if (this.activeObjectUrl === objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            this.activeObjectUrl = null;
+          }
+          if (this.activeAudio === audio) {
+            this.activeAudio = null;
+          }
+          if (typeof onEnd === 'function' && sessionId === this.speakSessionId) {
+            onEnd();
+          }
+          resolve();
+        };
+
+        audio.onplay = () => {
+          if (typeof onStart === 'function' && sessionId === this.speakSessionId) {
+            onStart();
+          }
+        };
+        audio.onended = finish;
+        audio.onerror = () => {
+          finish();
+          reject(new Error('เล่นไฟล์เสียงจาก Gemini ไม่สำเร็จ'));
+        };
+
+        audio.play().catch((playErr) => {
+          finish();
+          reject(playErr);
+        });
+      });
+    }
+
+    speakWithWebSpeech(text, settings, sessionId, onStart, onEnd) {
+      return new Promise((resolve) => {
+        if (!this.synth) {
+          if (typeof onEnd === 'function') onEnd();
+          resolve();
+          return;
+        }
+
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (this.watchdogTimer) {
+            clearTimeout(this.watchdogTimer);
+            this.watchdogTimer = null;
+          }
+          if (this.activeUtterance && sessionId === this.speakSessionId) {
+            this.activeUtterance = null;
+          }
+          if (typeof onEnd === 'function' && sessionId === this.speakSessionId) {
+            onEnd();
+          }
+          resolve();
+        };
+
+        // Brief delay after cancel() avoids Chrome dropping the next utterance
+        this.speakTimer = setTimeout(() => {
+          this.speakTimer = null;
+          if (sessionId !== this.speakSessionId) {
+            finish();
+            return;
+          }
+
+          const utterance = new SpeechSynthesisUtterance(text);
+          const selectedVoice = this.getBestVoice(settings.voiceURI);
+
+          if (selectedVoice) {
+            utterance.voice = selectedVoice;
+            utterance.lang = selectedVoice.lang || 'th-TH';
+          } else {
+            utterance.lang = 'th-TH';
+          }
+
+          utterance.rate = Number(settings.speechRate) || 1.0;
+          utterance.pitch = Number(settings.speechPitch) || 1.0;
+          utterance.volume = 1.0;
+
+          utterance.onstart = () => {
+            if (typeof onStart === 'function' && sessionId === this.speakSessionId) {
+              onStart();
+            }
+          };
+          utterance.onend = finish;
+          utterance.onerror = finish;
+
+          this.activeUtterance = utterance;
+
+          // Safety watchdog so auto-draw never stalls if browser fails to emit onend
+          this.watchdogTimer = setTimeout(finish, 12000);
+
+          try {
+            this.synth.speak(utterance);
+            if (this.synth.paused) {
+              this.synth.resume();
+            }
+          } catch (_) {
+            finish();
+          }
+        }, 45);
+      });
+    }
+  }
+
+  global.VoiceAnnouncer = VoiceAnnouncer;
+  global.LuckyDrawTTSHelpers = {
+    buildAnnouncement,
+    getBandInfo,
+  };
+})(window);

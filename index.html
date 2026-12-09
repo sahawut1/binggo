@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>จับตัวเลขสุ่ม 1–75 พร้อม AI อ่านออกเสียง</title>
+  <meta name="description" content="เว็บจับตัวเลขสุ่มตั้งแต่ 1 ถึง 75 พร้อม AI อ่านออกเสียงภาษาไทย จับแล้วไม่ซ้ำจนกว่าจะเริ่มรอบใหม่">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">75</div>
+        <div class="brand-text">
+          <h1>จับตัวเลขสุ่ม 1–75</h1>
+          <p class="brand-sub">ระบบสุ่มไม่ซ้ำรอบ พร้อม AI อ่านออกเสียง</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div id="statusBadge" class="status-pill status-ready" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="statusText">พร้อมจับรางวัล</span>
+        </div>
+
+        <button id="toggleVoiceBtn" class="icon-pill active" type="button" title="เปิด/ปิดเสียง AI อ่านออกเสียง" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line>
+            <line x1="8" y1="23" x2="16" y2="23"></line>
+          </svg>
+          <span>เสียง AI</span>
+        </button>
+
+        <button id="toggleSfxBtn" class="icon-pill active" type="button" title="เปิด/ปิดเอฟเฟกต์เสียง" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <span>เอฟเฟกต์</span>
+        </button>
+
+        <button id="fullscreenBtn" class="icon-pill" type="button" title="โหมดเต็มจอ (กด F)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+          <span>เต็มจอ</span>
+        </button>
+
+        <button id="openSettingsBtn" class="icon-pill" type="button" title="ตั้งค่าเสียง AI และรูปแบบการสุ่ม">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>ตั้งค่า AI</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Two-Column Content -->
+    <main class="main-grid">
+      <!-- Left Column: Lucky Draw Stage -->
+      <section class="stage-card" aria-label="เวทีสุ่มตัวเลข">
+        <div class="stage-top-meta">
+          <div class="round-chip">
+            <span>รอบที่</span>
+            <strong id="roundNumberDisplay">1</strong>
+          </div>
+          <div class="voice-engine-chip" id="voiceEngineChip" title="ระบบเสียงที่ใช้งานอยู่">
+            <span class="chip-icon">🎙️</span>
+            <span id="voiceEngineLabel">AI ในเบราว์เซอร์</span>
+          </div>
+        </div>
+
+        <!-- Hero Number Sphere -->
+        <div class="orb-stage">
+          <div id="orbRing" class="orb-outer-ring" data-band="none">
+            <div id="numberOrb" class="number-orb" data-band="none">
+              <span id="bingoBadge" class="bingo-badge hidden">B</span>
+              <span id="currentNumber" class="current-number placeholder" aria-live="assertive">--</span>
+              <span id="drawOrderBadge" class="draw-order-badge hidden">ลำดับที่ 1</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Speech Preview -->
+        <div id="speechBox" class="speech-box" aria-live="polite">
+          <div id="equalizer" class="equalizer" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <p id="speechPreviewText" class="speech-preview">กดปุ่ม “จับตัวเลขสุ่ม” เพื่อเริ่มจับรางวัล (1–75)</p>
+        </div>
+
+        <!-- Primary & Secondary Controls -->
+        <div class="stage-controls">
+          <button id="drawBtn" class="btn-draw" type="button">
+            <span class="btn-draw-shine" aria-hidden="true"></span>
+            <span class="btn-draw-content">
+              <span class="btn-draw-icon">🎲</span>
+              <span id="drawBtnLabel">จับตัวเลขสุ่ม</span>
+            </span>
+          </button>
+
+          <div class="secondary-controls">
+            <button id="replayVoiceBtn" class="btn-secondary" type="button" disabled title="ให้ AI อ่านเลขปัจจุบันซ้ำ (กด R)">
+              <span>🔊</span>
+              <span>อ่านซ้ำ</span>
+            </button>
+
+            <button id="autoDrawBtn" class="btn-secondary" type="button" title="จับตัวเลขอัตโนมัติต่อเนื่อง">
+              <span>⏱️</span>
+              <span id="autoDrawLabel">จับอัตโนมัติ</span>
+            </button>
+
+            <button id="newRoundBtn" class="btn-secondary btn-danger-outline" type="button" title="ล้างกระดานและเริ่มรอบใหม่">
+              <span>🔄</span>
+              <span>เริ่มรอบใหม่</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Progress Bar & Stats -->
+        <div class="progress-section">
+          <div class="progress-stats">
+            <div class="stat-box">
+              <span class="stat-label">จับแล้ว</span>
+              <strong id="drawnCount" class="stat-value">0</strong>
+            </div>
+            <div class="stat-box center">
+              <span class="stat-label">ความคืบหน้า</span>
+              <strong id="progressPercent" class="stat-value">0%</strong>
+            </div>
+            <div class="stat-box right">
+              <span class="stat-label">คงเหลือ</span>
+              <strong id="remainingCount" class="stat-value accent">75</strong>
+            </div>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="75" aria-valuenow="0" id="progressBar">
+            <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Recent Numbers Strip -->
+        <div class="recent-section">
+          <div class="recent-header">
+            <h2>เลขที่ออกล่าสุด</h2>
+            <button id="viewAllHistoryBtn" class="text-link-btn" type="button">ดูทั้งหมดตามลำดับ</button>
+          </div>
+          <div id="recentList" class="recent-list" aria-live="polite">
+            <span class="recent-empty">ยังไม่มีตัวเลขที่ถูกจับในรอบนี้</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: 1-75 Number Board -->
+      <section class="board-card" aria-label="กระดานตัวเลข 1 ถึง 75">
+        <div class="board-header">
+          <div>
+            <h2>กระดานตัวเลข 1–75</h2>
+            <p class="board-subtitle">ตัวเลขที่สว่างคือเลขที่ถูกจับแล้ว จะไม่ถูกสุ่มซ้ำจนกว่าจะเริ่มรอบใหม่</p>
+          </div>
+          <div class="board-legend">
+            <span class="legend-item"><i class="dot dot-available"></i> ยังไม่ถูกจับ</span>
+            <span class="legend-item"><i class="dot dot-drawn"></i> จับแล้ว</span>
+            <span class="legend-item"><i class="dot dot-latest"></i> ล่าสุด</span>
+          </div>
+        </div>
+
+        <div id="numberBoard" class="number-board" role="grid" aria-label="ตารางตัวเลข 1 ถึง 75">
+          <!-- Generated dynamically via app.js -->
+        </div>
+
+        <div class="keyboard-hints">
+          <span><kbd>Space</kbd> จับตัวเลข</span>
+          <span><kbd>R</kbd> อ่านซ้ำ</span>
+          <span><kbd>F</kbd> เต็มจอ</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">⚙️ ตั้งค่าเสียง AI และการสุ่ม</h2>
+        <button class="modal-close" type="button" data-close-modal="settingsModal" aria-label="ปิดหน้าต่าง">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Voice Engine Choice -->
+        <div class="setting-group">
+          <label class="setting-label" for="voiceEngineSelect">ระบบเสียง AI (Voice Engine)</label>
+          <select id="voiceEngineSelect" class="setting-input">
+            <option value="webspeech">AI Neural ในเบราว์เซอร์ (ฟรี ไม่ต้องใช้ API Key)</option>
+            <option value="gemini">Google Gemini AI TTS (เสียงพิธีกรธรรมชาติสูง — ใช้ API Key)</option>
+          </select>
+          <p class="setting-hint" id="voiceStatusNotice">ตรวจพบเสียงในระบบ...</p>
+        </div>
+
+        <!-- Web Speech Options -->
+        <div id="webSpeechSettings" class="setting-panel">
+          <div class="setting-group">
+            <label class="setting-label" for="voiceSelect">เลือกเสียงอ่าน (ภาษาไทย / อื่นๆ)</label>
+            <div class="inline-row">
+              <select id="voiceSelect" class="setting-input"></select>
+              <button id="testVoiceBtn" class="btn-secondary btn-sm" type="button">🔊 ทดสอบเสียง</button>
+            </div>
+          </div>
+
+          <div class="setting-grid-2">
+            <div class="setting-group">
+              <label class="setting-label" for="speechRateRange">ความเร็วในการพูด: <strong id="speechRateVal">1.0x</strong></label>
+              <input id="speechRateRange" type="range" min="0.7" max="1.4" step="0.05" value="1.0" class="setting-range">
+            </div>
+            <div class="setting-group">
+              <label class="setting-label" for="speechPitchRange">โทนเสียง (Pitch): <strong id="speechPitchVal">1.0</strong></label>
+              <input id="speechPitchRange" type="range" min="0.7" max="1.4" step="0.05" value="1.0" class="setting-range">
+            </div>
+          </div>
+        </div>
+
+        <!-- Gemini TTS Options -->
+        <div id="geminiSettings" class="setting-panel hidden">
+          <div class="setting-group">
+            <label class="setting-label" for="geminiApiKeyInput">Gemini API Key (เก็บไว้เฉพาะในเบราว์เซอร์ของคุณ)</label>
+            <div class="inline-row">
+              <input id="geminiApiKeyInput" type="password" class="setting-input" placeholder="AIza..." autocomplete="off">
+              <button id="testGeminiVoiceBtn" class="btn-secondary btn-sm" type="button">🔊 ทดสอบเสียง</button>
+            </div>
+            <p class="setting-hint">ใช้โมเดล <code>gemini-2.5-flash-preview-tts</code> หากเชื่อมต่อไม่ได้ระบบจะสลับไปใช้เสียงในเบราว์เซอร์ให้อัตโนมัติ</p>
+          </div>
+
+          <div class="setting-grid-2">
+            <div class="setting-group">
+              <label class="setting-label" for="geminiVoiceSelect">บุคลิกเสียง Gemini</label>
+              <select id="geminiVoiceSelect" class="setting-input">
+                <option value="Kore">Kore (คมชัด เป็นทางการ)</option>
+                <option value="Aoede">Aoede (สดใส นุ่มนวล)</option>
+                <option value="Puck">Puck (สนุกสนาน มีพลัง)</option>
+                <option value="Zephyr">Zephyr (เป็นกันเอง ชัดเจน)</option>
+                <option value="Fenrir">Fenrir (ทุ้ม หนักแน่น)</option>
+                <option value="Charon">Charon (สุขุม น่าเชื่อถือ)</option>
+              </select>
+            </div>
+            <div class="setting-group">
+              <label class="setting-label" for="geminiStyleInput">คำสั่งสไตล์น้ำเสียง AI</label>
+              <input id="geminiStyleInput" type="text" class="setting-input" value="พูดภาษาไทยด้วยน้ำเสียงพิธีกรจับรางวัลที่สนุกสนาน ชัดเจน และตื่นเต้น">
+            </div>
+          </div>
+        </div>
+
+        <hr class="modal-divider">
+
+        <!-- Announcement Formatting -->
+        <div class="setting-grid-2">
+          <div class="setting-group">
+            <label class="setting-label" for="phraseStyleSelect">รูปแบบประโยคที่ AI อ่าน</label>
+            <select id="phraseStyleSelect" class="setting-input">
+              <option value="standard">กระชับชัดเจน (“หมายเลข 42”)</option>
+              <option value="host">สไตล์พิธีกร (“หมายเลขที่ออก ได้แก่ 42”)</option>
+              <option value="repeat">อ่านย้ำสองรอบ (“หมายเลข 42... ย้ำอีกครั้ง 42”)</option>
+              <option value="numberOnly">อ่านเฉพาะตัวเลข (“42”)</option>
+              <option value="bingo">สไตล์บิงโก (“เอ็น 42”)</option>
+            </select>
+          </div>
+
+          <div class="setting-group">
+            <label class="setting-label" for="spinSpeedSelect">ความเร็วแอนิเมชันการสุ่ม</label>
+            <select id="spinSpeedSelect" class="setting-input">
+              <option value="fast">เร็ว (0.5 วินาที)</option>
+              <option value="normal">ปกติ (1.2 วินาที)</option>
+              <option value="dramatic">ลุ้นระทึก (2.2 วินาที)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="setting-grid-2">
+          <div class="setting-group">
+            <label class="setting-label" for="autoDelaySelect">หน่วงเวลาก่อนจับอัตโนมัติถัดไป</label>
+            <select id="autoDelaySelect" class="setting-input">
+              <option value="2000">2 วินาที หลัง AI พูดจบ</option>
+              <option value="3500">3.5 วินาที หลัง AI พูดจบ</option>
+              <option value="5000">5 วินาที หลัง AI พูดจบ</option>
+              <option value="8000">8 วินาที หลัง AI พูดจบ</option>
+            </select>
+          </div>
+
+          <div class="setting-group switches-stack">
+            <label class="switch-row">
+              <input id="speakDigitsCheckbox" type="checkbox">
+              <span>อ่านทวนเลขทีละหลัก (เช่น 42 → “สี่ สอง”)</span>
+            </label>
+            <label class="switch-row">
+              <input id="bingoModeCheckbox" type="checkbox">
+              <span>แสดงหมวด B-I-N-G-O บนกระดาน</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-primary" type="button" data-close-modal="settingsModal">บันทึกและปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full History Modal -->
+  <div id="historyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h2 id="historyModalTitle">📜 ประวัติตัวเลขที่ออกตามลำดับ</h2>
+        <button class="modal-close" type="button" data-close-modal="historyModal" aria-label="ปิดหน้าต่าง">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="fullHistoryGrid" class="full-history-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-primary" type="button" data-close-modal="historyModal">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm New Round Modal -->
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2 id="confirmModalTitle">🔄 ยืนยันการเริ่มรอบใหม่</h2>
+        <button class="modal-close" type="button" data-close-modal="confirmModal" aria-label="ปิดหน้าต่าง">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text">
+          ต้องการล้างประวัติตัวเลขที่จับไปแล้ว (<strong id="confirmDrawnCount">0</strong> หมายเลข) และเริ่มรอบใหม่ทั้งหมด 1–75 ใช่หรือไม่?
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary" type="button" data-close-modal="confirmModal">ยกเลิก</button>
+        <button id="confirmNewRoundBtn" class="btn-danger" type="button">เริ่มรอบใหม่เลย</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script defer src="js/sound.js"></script>
+  <script defer src="js/tts.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
