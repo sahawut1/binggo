@@ -973,6 +973,55 @@ select:focus-visible {
   border: 1px solid var(--border-subtle);
 }
 
+.voice-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 8px;
+}
+
+.voice-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(30, 41, 59, 0.6);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.voice-preset-btn:hover {
+  border-color: var(--border-strong);
+  background: rgba(51, 65, 85, 0.78);
+  transform: translateY(-1px);
+}
+
+.voice-preset-btn.active {
+  border-color: rgba(6, 182, 212, 0.75);
+  background: rgba(6, 182, 212, 0.16);
+  box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.18);
+}
+
+.vp-icon {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.vp-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.vp-desc {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
 .setting-group {
   display: flex;
   flex-direction: column;

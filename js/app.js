@@ -18,9 +18,10 @@
     voiceEnabled: true,
     sfxEnabled: true,
     voiceEngine: 'webspeech',
+    voicePreset: 'female_clear',
     voiceURI: '',
     speechRate: 1.0,
-    speechPitch: 1.0,
+    speechPitch: 1.04,
     geminiApiKey: '',
     geminiVoice: 'Kore',
     geminiStyle: 'พูดภาษาไทยด้วยน้ำเสียงพิธีกรจับรางวัลที่สนุกสนาน ชัดเจน และตื่นเต้น',
@@ -209,6 +210,7 @@
         voiceStatusNotice: id('voiceStatusNotice'),
         webSpeechSettings: id('webSpeechSettings'),
         geminiSettings: id('geminiSettings'),
+        voicePresetGrid: id('voicePresetGrid'),
         voiceSelect: id('voiceSelect'),
         testVoiceBtn: id('testVoiceBtn'),
         speechRateRange: id('speechRateRange'),
@@ -426,20 +428,35 @@
 
       this.el.voiceSelect.addEventListener('change', () => {
         this.settings.voiceURI = this.el.voiceSelect.value;
+        this.settings.voicePreset = 'custom';
         this.saveSettings();
+        this.syncSettingsToUI();
       });
 
       this.el.speechRateRange.addEventListener('input', () => {
         this.settings.speechRate = Number(this.el.speechRateRange.value);
+        this.settings.voicePreset = 'custom';
         this.el.speechRateVal.textContent = `${this.settings.speechRate.toFixed(2).replace(/\.00$/, '.0')}x`;
+        this.renderVoicePresetSelection();
         this.saveSettings();
       });
 
       this.el.speechPitchRange.addEventListener('input', () => {
         this.settings.speechPitch = Number(this.el.speechPitchRange.value);
+        this.settings.voicePreset = 'custom';
         this.el.speechPitchVal.textContent = this.settings.speechPitch.toFixed(2).replace(/\.00$/, '.0');
+        this.renderVoicePresetSelection();
         this.saveSettings();
       });
+
+      if (this.el.voicePresetGrid) {
+        this.el.voicePresetGrid.querySelectorAll('[data-voice-preset]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const presetId = btn.getAttribute('data-voice-preset');
+            this.applyVoicePreset(presetId, true);
+          });
+        });
+      }
 
       this.el.geminiApiKeyInput.addEventListener('input', () => {
         this.settings.geminiApiKey = this.el.geminiApiKeyInput.value.trim();
@@ -551,6 +568,19 @@
         select.appendChild(opt);
       });
 
+      if (this.settings.voicePreset && this.settings.voicePreset !== 'custom') {
+        const resolved = this.ttsHelpers.resolveVoicePreset(voices, this.settings.voicePreset);
+        if (resolved.voice) {
+          select.value = resolved.voice.voiceURI;
+          if (this.settings.voiceURI !== resolved.voice.voiceURI) {
+            this.settings.voiceURI = resolved.voice.voiceURI;
+            this.saveSettings();
+          }
+        }
+        this.updateVoiceStatusNotice(resolved.voice);
+        return;
+      }
+
       const best = this.announcer.getBestVoice(this.settings.voiceURI);
       if (best) {
         select.value = best.voiceURI;
@@ -561,6 +591,35 @@
       }
 
       this.updateVoiceStatusNotice(best);
+    }
+
+    applyVoicePreset(presetId, shouldPreview = false) {
+      const voices = this.announcer.getVoices();
+      const resolved = this.ttsHelpers.resolveVoicePreset(voices, presetId);
+      this.settings.voicePreset = resolved.preset.id;
+      this.settings.speechRate = resolved.rate;
+      this.settings.speechPitch = resolved.pitch;
+      if (resolved.voice) {
+        this.settings.voiceURI = resolved.voice.voiceURI;
+      }
+      this.saveSettings();
+      this.syncSettingsToUI();
+      if (resolved.voice && this.el.voiceSelect) {
+        this.el.voiceSelect.value = resolved.voice.voiceURI;
+      }
+
+      if (shouldPreview) {
+        this.testSampleVoice('webspeech');
+      }
+    }
+
+    renderVoicePresetSelection() {
+      if (!this.el.voicePresetGrid) return;
+      this.el.voicePresetGrid.querySelectorAll('[data-voice-preset]').forEach((btn) => {
+        const isActive = btn.getAttribute('data-voice-preset') === this.settings.voicePreset;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+      });
     }
 
     updateVoiceStatusNotice(bestVoice = null) {
@@ -603,8 +662,17 @@
       const isGemini = this.settings.voiceEngine === 'gemini';
       this.el.webSpeechSettings.classList.toggle('hidden', isGemini);
       this.el.geminiSettings.classList.toggle('hidden', !isGemini);
-      this.el.voiceEngineLabel.textContent = isGemini ? 'Gemini AI Voice' : 'AI ในเบราว์เซอร์';
 
+      if (isGemini) {
+        this.el.voiceEngineLabel.textContent = 'Gemini AI Voice';
+      } else {
+        const presetInfo = this.ttsHelpers.VOICE_PRESETS?.[this.settings.voicePreset];
+        this.el.voiceEngineLabel.textContent = presetInfo
+          ? `AI: ${presetInfo.label}`
+          : 'AI ในเบราว์เซอร์ (กำหนดเอง)';
+      }
+
+      this.renderVoicePresetSelection();
       this.updateVoiceStatusNotice();
       this.updateHeaderToggles();
     }

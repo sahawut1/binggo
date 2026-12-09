@@ -213,7 +213,39 @@
         <!-- Web Speech Options -->
         <div id="webSpeechSettings" class="setting-panel">
           <div class="setting-group">
-            <label class="setting-label" for="voiceSelect">เลือกเสียงอ่าน (ภาษาไทย / อื่นๆ)</label>
+            <label class="setting-label">สไตล์เสียงสังเคราะห์ฟรี (5 แบบ — ไม่ต้องใช้ API Key)</label>
+            <div id="voicePresetGrid" class="voice-preset-grid" role="group" aria-label="เลือกสไตล์เสียงสังเคราะห์">
+              <button class="voice-preset-btn" type="button" data-voice-preset="female_clear">
+                <span class="vp-icon">👩</span>
+                <span class="vp-name">เสียงผู้หญิง</span>
+                <span class="vp-desc">นุ่มนวล ชัดเจน</span>
+              </button>
+              <button class="voice-preset-btn" type="button" data-voice-preset="male_deep">
+                <span class="vp-icon">👨</span>
+                <span class="vp-name">เสียงผู้ชาย</span>
+                <span class="vp-desc">ทุ้ม สุขุม</span>
+              </button>
+              <button class="voice-preset-btn" type="button" data-voice-preset="mc_energetic">
+                <span class="vp-icon">🎤</span>
+                <span class="vp-name">พิธีกรคึกคัก</span>
+                <span class="vp-desc">กระชับ มีพลัง</span>
+              </button>
+              <button class="voice-preset-btn" type="button" data-voice-preset="announcer_formal">
+                <span class="vp-icon">🎙️</span>
+                <span class="vp-name">ผู้ประกาศข่าว</span>
+                <span class="vp-desc">ทุ้มช้า ทางการ</span>
+              </button>
+              <button class="voice-preset-btn" type="button" data-voice-preset="bright_playful">
+                <span class="vp-icon">✨</span>
+                <span class="vp-name">เสียงใสสดใส</span>
+                <span class="vp-desc">โทนสูง สนุกสนาน</span>
+              </button>
+            </div>
+            <p class="setting-hint" id="voicePresetTip">คลิกเลือกเพื่อฟังตัวอย่างเสียงทันที • เคล็ดลับ: เปิดใน <strong>Microsoft Edge</strong> จะมีเสียงผู้ชายแท้ (Niwat) และผู้หญิงแท้ (Premwadee) ใช้ฟรีทันที</p>
+          </div>
+
+          <div class="setting-group">
+            <label class="setting-label" for="voiceSelect">เสียงในเครื่องที่ใช้งาน (เลือกเองได้)</label>
             <div class="inline-row">
               <select id="voiceSelect" class="setting-input"></select>
               <button id="testVoiceBtn" class="btn-secondary btn-sm" type="button">🔊 ทดสอบเสียง</button>
@@ -227,7 +259,7 @@
             </div>
             <div class="setting-group">
               <label class="setting-label" for="speechPitchRange">โทนเสียง (Pitch): <strong id="speechPitchVal">1.0</strong></label>
-              <input id="speechPitchRange" type="range" min="0.7" max="1.4" step="0.05" value="1.0" class="setting-range">
+              <input id="speechPitchRange" type="range" min="0.5" max="1.6" step="0.05" value="1.0" class="setting-range">
             </div>
           </div>
         </div>

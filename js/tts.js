@@ -10,6 +10,89 @@
     { max: 75, letter: 'O', thai: 'โอ', band: 'o' },
   ];
 
+  const VOICE_PRESETS = {
+    female_clear: {
+      id: 'female_clear',
+      label: 'เสียงผู้หญิง',
+      genderHint: 'female',
+      rate: 1.0,
+      pitchMatched: 1.04,
+      pitchFallback: 1.05,
+    },
+    male_deep: {
+      id: 'male_deep',
+      label: 'เสียงผู้ชาย',
+      genderHint: 'male',
+      rate: 0.95,
+      pitchMatched: 0.96,
+      pitchFallback: 0.65,
+    },
+    mc_energetic: {
+      id: 'mc_energetic',
+      label: 'พิธีกรคึกคัก',
+      genderHint: 'any',
+      rate: 1.15,
+      pitchMatched: 1.16,
+      pitchFallback: 1.16,
+    },
+    announcer_formal: {
+      id: 'announcer_formal',
+      label: 'ผู้ประกาศข่าว',
+      genderHint: 'male',
+      rate: 0.88,
+      pitchMatched: 0.9,
+      pitchFallback: 0.78,
+    },
+    bright_playful: {
+      id: 'bright_playful',
+      label: 'เสียงใสสดใส',
+      genderHint: 'female',
+      rate: 1.08,
+      pitchMatched: 1.32,
+      pitchFallback: 1.36,
+    },
+  };
+
+  const MALE_VOICE_RE = /niwat|sarawut|somchai|anan|male|\bman\b|หนุ่ม|ชาย|david|mark|daniel|george|guy|andrew|christopher/i;
+  const FEMALE_VOICE_RE = /premwadee|pattara|kanya|narisa|female|woman|หญิง|สาว|google ภาษาไทย|zira|samantha|aria|jenny/i;
+
+  function findVoiceForPreset(voices, presetId) {
+    const preset = VOICE_PRESETS[presetId] || VOICE_PRESETS.female_clear;
+    const list = Array.isArray(voices) ? voices : [];
+    const thVoices = list.filter((v) => (v.lang || '').toLowerCase().startsWith('th'));
+    const pool = thVoices.length ? thVoices : list;
+
+    if (!pool.length) {
+      return { preset, voice: null, genderMatched: false };
+    }
+
+    if (preset.genderHint === 'male') {
+      const matched = pool.find((v) => MALE_VOICE_RE.test(v.name || ''));
+      if (matched) return { preset, voice: matched, genderMatched: true };
+      return { preset, voice: pool[0], genderMatched: false };
+    }
+
+    if (preset.genderHint === 'female') {
+      const matched = pool.find((v) => FEMALE_VOICE_RE.test(v.name || ''));
+      if (matched) return { preset, voice: matched, genderMatched: true };
+      return { preset, voice: pool[0], genderMatched: false };
+    }
+
+    return { preset, voice: pool[0], genderMatched: true };
+  }
+
+  function resolveVoicePreset(voices, presetId) {
+    const { preset, voice, genderMatched } = findVoiceForPreset(voices, presetId);
+    const pitch = genderMatched ? preset.pitchMatched : preset.pitchFallback;
+    return {
+      preset,
+      voice,
+      genderMatched,
+      rate: preset.rate,
+      pitch,
+    };
+  }
+
   function getBandInfo(num) {
     for (const item of BINGO_BANDS) {
       if (num <= item.max) return item;
@@ -432,5 +515,7 @@
   global.LuckyDrawTTSHelpers = {
     buildAnnouncement,
     getBandInfo,
+    VOICE_PRESETS,
+    resolveVoicePreset,
   };
 })(window);
