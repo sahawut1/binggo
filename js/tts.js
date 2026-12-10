@@ -237,7 +237,10 @@
       this.startGuardTimer = null;
       this.retryTimer = null;
       this.watchdogTimer = null;
+      this.keepAliveTimer = null;
       this.lastCancelAt = 0;
+      this.remoteFailureCount = 0;
+      this.remoteCooldownDraws = 0;
       this.speakSessionId = 0;
       this.onVoicesUpdated = null;
 
@@ -264,8 +267,18 @@
       return this.voices;
     }
 
+    getLiveVoices() {
+      if (!this.synth) return [];
+      const raw = this.synth.getVoices() || [];
+      if (raw.length > 0) {
+        this.voices = raw.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a));
+      }
+      return this.voices;
+    }
+
     getVoices() {
-      if (!this.voices.length) {
+      const live = this.getLiveVoices();
+      if (!live.length) {
         this.refreshVoices();
       }
       return this.voices;
@@ -279,6 +292,27 @@
         if (matched) return matched;
       }
       return voices[0];
+    }
+
+    getLocalFallbackVoice(excludeVoiceURI = '') {
+      const voices = this.getVoices();
+      return voices.find(
+        (v) =>
+          (v.lang || '').toLowerCase().startsWith('th') &&
+          v.localService &&
+          v.voiceURI !== excludeVoiceURI
+      ) || null;
+    }
+
+    resetHealth() {
+      this.remoteFailureCount = 0;
+      this.remoteCooldownDraws = 0;
+      if (this.synth) {
+        try {
+          this.synth.cancel();
+          this.lastCancelAt = Date.now();
+        } catch (_) {}
+      }
     }
 
     hasThaiVoice() {
@@ -315,6 +349,16 @@
       if (this.watchdogTimer) {
         clearTimeout(this.watchdogTimer);
         this.watchdogTimer = null;
+      }
+      if (this.keepAliveTimer) {
+        clearInterval(this.keepAliveTimer);
+        this.keepAliveTimer = null;
+      }
+      if (this.activeUtterance) {
+        this.activeUtterance.onstart = null;
+        this.activeUtterance.onend = null;
+        this.activeUtterance.onerror = null;
+        this.activeUtterance = null;
       }
       if (this.activeAbortController) {
         this.activeAbortController.abort();
@@ -471,6 +515,13 @@
         }
 
         let settled = false;
+        const cleanupUtterance = (u) => {
+          if (!u) return;
+          u.onstart = null;
+          u.onend = null;
+          u.onerror = null;
+        };
+
         const clearSpeechTimers = () => {
           if (this.startGuardTimer) {
             clearTimeout(this.startGuardTimer);
@@ -484,6 +535,10 @@
             clearTimeout(this.watchdogTimer);
             this.watchdogTimer = null;
           }
+          if (this.keepAliveTimer) {
+            clearInterval(this.keepAliveTimer);
+            this.keepAliveTimer = null;
+          }
         };
 
         const finish = () => {
@@ -491,6 +546,7 @@
           settled = true;
           clearSpeechTimers();
           if (this.activeUtterance && sessionId === this.speakSessionId) {
+            cleanupUtterance(this.activeUtterance);
             this.activeUtterance = null;
           }
           if (typeof onEnd === 'function' && sessionId === this.speakSessionId) {
@@ -499,7 +555,16 @@
           resolve();
         };
 
-        const attemptSpeak = (attempt = 0) => {
+        const cancelStuckSynth = () => {
+          try {
+            if (this.synth && (this.synth.speaking || this.synth.pending || this.synth.paused)) {
+              this.synth.cancel();
+              this.lastCancelAt = Date.now();
+            }
+          } catch (_) {}
+        };
+
+        const attemptSpeak = (attempt = 0, preClearedQueue = false) => {
           if (settled || sessionId !== this.speakSessionId) {
             finish();
             return;
@@ -507,8 +572,34 @@
 
           clearSpeechTimers();
 
+          // If Chromium still has a lingering utterance queued, flush it before speaking
+          if (!preClearedQueue && (this.synth.speaking || this.synth.pending)) {
+            cancelStuckSynth();
+            this.retryTimer = setTimeout(() => {
+              this.retryTimer = null;
+              attemptSpeak(attempt, true);
+            }, 140);
+            return;
+          }
+
           const utterance = new SpeechSynthesisUtterance(text);
-          const selectedVoice = this.getBestVoice(settings.voiceURI);
+          let selectedVoice = this.getBestVoice(settings.voiceURI);
+
+          // Skip temporarily degraded remote voice during cooldown window
+          if (
+            selectedVoice &&
+            selectedVoice.localService === false &&
+            this.remoteCooldownDraws > 0
+          ) {
+            this.remoteCooldownDraws -= 1;
+            const localBackup = this.getLocalFallbackVoice(selectedVoice.voiceURI);
+            if (localBackup) {
+              selectedVoice = localBackup;
+            }
+          } else if (attempt >= 2 && selectedVoice && selectedVoice.localService === false) {
+            const localBackup = this.getLocalFallbackVoice(selectedVoice.voiceURI);
+            selectedVoice = localBackup || null;
+          }
 
           if (selectedVoice) {
             utterance.voice = selectedVoice;
@@ -523,6 +614,38 @@
 
           let hasStarted = false;
 
+          const scheduleRetryOrFinish = (reason) => {
+            if (settled || sessionId !== this.speakSessionId) return;
+            cleanupUtterance(utterance);
+            cancelStuckSynth();
+
+            const maxAttempt = selectedVoice && selectedVoice.localService === false ? 2 : 1;
+            if (attempt < maxAttempt) {
+              if (attempt === 1 && selectedVoice && selectedVoice.localService === false) {
+                this.remoteFailureCount += 1;
+                if (this.remoteFailureCount >= 2) {
+                  this.remoteCooldownDraws = 10;
+                }
+              }
+              clearSpeechTimers();
+              const backoff = attempt === 0 ? 140 : 220;
+              this.retryTimer = setTimeout(() => {
+                this.retryTimer = null;
+                attemptSpeak(attempt + 1, true);
+              }, backoff);
+              return;
+            }
+
+            if (reason === 'timeout' || reason === 'error') {
+              // Force clear queue so next draw never stacks behind dead speech
+              try {
+                this.synth.cancel();
+                this.lastCancelAt = Date.now();
+              } catch (_) {}
+            }
+            finish();
+          };
+
           utterance.onstart = () => {
             hasStarted = true;
             if (this.startGuardTimer) {
@@ -535,59 +658,53 @@
           };
 
           utterance.onend = () => {
+            if (hasStarted && (!selectedVoice || selectedVoice.localService === false)) {
+              this.remoteFailureCount = 0;
+              this.remoteCooldownDraws = 0;
+            }
             finish();
           };
 
           utterance.onerror = (ev) => {
             if (settled || sessionId !== this.speakSessionId) return;
             const errType = ev && ev.error ? ev.error : '';
-            if (attempt === 0 && errType !== 'canceled' && errType !== 'interrupted') {
-              clearSpeechTimers();
-              try {
-                if (this.synth.speaking || this.synth.pending) {
-                  this.synth.cancel();
-                  this.lastCancelAt = Date.now();
-                }
-              } catch (_) {}
-              this.retryTimer = setTimeout(() => {
-                this.retryTimer = null;
-                attemptSpeak(1);
-              }, 130);
+            if (errType === 'canceled' || errType === 'interrupted') {
+              finish();
               return;
             }
-            finish();
+            scheduleRetryOrFinish('error');
           };
 
+          cleanupUtterance(this.activeUtterance);
           this.activeUtterance = utterance;
 
-          // Recover cleanly if Chromium drops or stalls the utterance before onstart
+          // Recover quickly if Chromium drops or stalls the utterance before onstart
           this.startGuardTimer = setTimeout(() => {
             this.startGuardTimer = null;
             if (hasStarted || settled || sessionId !== this.speakSessionId) return;
+            scheduleRetryOrFinish('timeout');
+          }, 1500);
 
-            try {
-              if (this.synth.speaking || this.synth.pending) {
-                this.synth.cancel();
-                this.lastCancelAt = Date.now();
-              }
-            } catch (_) {}
-
-            if (attempt === 0) {
-              if (this.watchdogTimer) {
-                clearTimeout(this.watchdogTimer);
-                this.watchdogTimer = null;
-              }
-              this.retryTimer = setTimeout(() => {
-                this.retryTimer = null;
-                attemptSpeak(1);
-              }, 140);
-            } else {
-              finish();
+          // Keep-alive nudge if Chrome silently pauses mid-speech
+          this.keepAliveTimer = setInterval(() => {
+            if (settled || sessionId !== this.speakSessionId) return;
+            if (this.synth && this.synth.paused) {
+              try {
+                this.synth.resume();
+              } catch (_) {}
             }
-          }, 2200);
+          }, 2500);
 
-          const maxDurationMs = Math.min(10000, Math.max(4500, String(text).length * 260));
-          this.watchdogTimer = setTimeout(finish, maxDurationMs);
+          const maxDurationMs = Math.min(8000, Math.max(3600, String(text).length * 230));
+          this.watchdogTimer = setTimeout(() => {
+            if (settled || sessionId !== this.speakSessionId) return;
+            cleanupUtterance(utterance);
+            try {
+              this.synth.cancel();
+              this.lastCancelAt = Date.now();
+            } catch (_) {}
+            finish();
+          }, maxDurationMs);
 
           try {
             if (this.synth.paused) {
@@ -601,11 +718,11 @@
 
         // Only wait after cancel() if an active stream was actually interrupted
         const sinceCancel = Date.now() - this.lastCancelAt;
-        const initialDelay = sinceCancel < 110 ? 115 - sinceCancel : 15;
+        const initialDelay = sinceCancel < 120 ? 130 - sinceCancel : 15;
 
         this.speakTimer = setTimeout(() => {
           this.speakTimer = null;
-          attemptSpeak(0);
+          attemptSpeak(0, false);
         }, initialDelay);
       });
     }

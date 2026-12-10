@@ -20,7 +20,7 @@
       const AudioCtx = global.AudioContext || global.webkitAudioContext;
       if (!AudioCtx) return null;
 
-      if (!this.ctx) {
+      if (!this.ctx || this.ctx.state === 'closed') {
         this.ctx = new AudioCtx();
       }
       if (this.ctx.state === 'suspended') {

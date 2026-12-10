@@ -157,6 +157,7 @@
       this.autoDrawTimer = null;
       this.spinTimer = null;
       this.speechTriggerTimer = null;
+      this.wakeLock = null;
       this.previousLatestNum = null;
       this.boardRenderedCount = -1;
       this.cellElements = new Map();
@@ -390,6 +391,8 @@
         if (!this.settings.voiceEnabled) {
           this.announcer.stop();
           this.setSpeakingState(false);
+        } else {
+          this.announcer.resetHealth();
         }
         this.saveSettings();
         this.updateHeaderToggles();
@@ -397,6 +400,12 @@
           this.settings.voiceEnabled ? 'เปิดเสียง AI อ่านออกเสียงแล้ว' : 'ปิดเสียง AI แล้ว',
           'success'
         );
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.autoDrawActive) {
+          this.acquireWakeLock();
+        }
       });
 
       this.el.toggleSfxBtn.addEventListener('click', () => {
@@ -443,6 +452,7 @@
       this.el.voiceSelect.addEventListener('change', () => {
         this.settings.voiceURI = this.el.voiceSelect.value;
         this.settings.voicePreset = 'custom';
+        this.announcer.resetHealth();
         this.saveSettings();
         this.syncSettingsToUI();
       });
@@ -616,6 +626,7 @@
       if (resolved.voice) {
         this.settings.voiceURI = resolved.voice.voiceURI;
       }
+      this.announcer.resetHealth();
       this.saveSettings();
       this.syncSettingsToUI();
       if (resolved.voice && this.el.voiceSelect) {
@@ -833,7 +844,7 @@
       this.el.speechPreviewText.textContent = displayText;
 
       if (this.settings.voiceEnabled) {
-        const speechDelay = this.settings.sfxEnabled ? 160 : 20;
+        const speechDelay = this.settings.sfxEnabled ? 260 : 20;
         this.speechTriggerTimer = setTimeout(() => {
           this.speechTriggerTimer = null;
           this.speakText(speechText, () => {
@@ -874,7 +885,9 @@
         len
       );
       this.el.speechPreviewText.textContent = displayText;
-      this.speakText(speechText);
+      this.speakText(speechText, () => {
+        this.scheduleAutoDrawIfActive();
+      });
     }
 
     testSampleVoice(engineOverride) {
@@ -920,6 +933,7 @@
       this.autoDrawActive = true;
       this.el.autoDrawBtn.classList.add('auto-active');
       this.el.autoDrawLabel.textContent = 'หยุดอัตโนมัติ';
+      this.acquireWakeLock();
       this.showToast('เปิดโหมดจับอัตโนมัติแล้ว', 'success');
 
       if (!this.isDrawing && !this.isSpeaking) {
@@ -930,8 +944,32 @@
     stopAutoDraw() {
       this.autoDrawActive = false;
       this.cancelAutoDrawTimer();
+      this.releaseWakeLock();
       this.el.autoDrawBtn.classList.remove('auto-active');
       this.el.autoDrawLabel.textContent = 'จับอัตโนมัติ';
+    }
+
+    async acquireWakeLock() {
+      if (typeof navigator === 'undefined' || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') {
+        return;
+      }
+      if (this.wakeLock) return;
+      try {
+        this.wakeLock = await navigator.wakeLock.request('screen');
+        this.wakeLock.addEventListener('release', () => {
+          this.wakeLock = null;
+        });
+      } catch (_) {
+        // Ignore if browser/battery mode denies wake lock
+      }
+    }
+
+    releaseWakeLock() {
+      if (!this.wakeLock) return;
+      try {
+        this.wakeLock.release().catch(() => {});
+      } catch (_) {}
+      this.wakeLock = null;
     }
 
     cancelAutoDrawTimer() {
