@@ -8,6 +8,7 @@
     constructor() {
       this.ctx = null;
       this.enabled = true;
+      this.lastTickAt = 0;
     }
 
     setEnabled(enabled) {
@@ -28,10 +29,25 @@
       return this.ctx;
     }
 
+    scheduleCleanup(osc, gain) {
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch (_) {
+          // ignore cleanup errors
+        }
+      };
+    }
+
     /**
      * Soft wooden/roulette tick during the rolling animation.
      */
     playTick(progressRatio = 0.5) {
+      const nowMs = Date.now();
+      if (nowMs - this.lastTickAt < 42) return;
+      this.lastTickAt = nowMs;
+
       const ctx = this.ensureContext();
       if (!ctx) return;
 
@@ -50,6 +66,7 @@
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      this.scheduleCleanup(osc, gain);
 
       osc.start(now);
       osc.stop(now + 0.045);
@@ -79,6 +96,7 @@
 
         osc.connect(gain);
         gain.connect(ctx.destination);
+        this.scheduleCleanup(osc, gain);
 
         osc.start(start);
         osc.stop(start + 0.3);
@@ -109,6 +127,7 @@
 
         osc.connect(gain);
         gain.connect(ctx.destination);
+        this.scheduleCleanup(osc, gain);
 
         osc.start(start);
         osc.stop(start + 0.58);

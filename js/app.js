@@ -56,6 +56,7 @@
       this.canvas = canvas;
       this.ctx = canvas ? canvas.getContext('2d') : null;
       this.particles = [];
+      this.maxParticles = 64;
       this.rafId = null;
       this.resize();
       window.addEventListener('resize', () => this.resize());
@@ -67,29 +68,35 @@
       this.canvas.height = window.innerHeight;
     }
 
-    launch(count = 42, originRect = null) {
+    launch(count = 32, originRect = null) {
       if (!this.ctx || !this.canvas) return;
       const colors = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#ffffff'];
       const originX = originRect ? originRect.left + originRect.width / 2 : this.canvas.width * 0.5;
       const originY = originRect ? originRect.top + originRect.height / 2 : this.canvas.height * 0.35;
 
-      for (let i = 0; i < count; i += 1) {
+      // Cap total active particles to prevent buildup during rapid auto-draw
+      const roomLeft = Math.max(0, this.maxParticles - this.particles.length);
+      const spawnCount = Math.min(count, roomLeft);
+      if (spawnCount <= 0) return;
+
+      for (let i = 0; i < spawnCount; i += 1) {
         const angle = Math.random() * Math.PI * 2;
-        const speed = 4 + Math.random() * 9;
+        const speed = 4 + Math.random() * 8.5;
         this.particles.push({
-          x: originX + (Math.random() - 0.5) * 60,
-          y: originY + (Math.random() - 0.5) * 40,
+          x: originX + (Math.random() - 0.5) * 50,
+          y: originY + (Math.random() - 0.5) * 35,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 3.5,
-          size: 5 + Math.random() * 6,
+          vy: Math.sin(angle) * speed - 3.2,
+          size: 5 + Math.random() * 5,
           color: colors[i % colors.length],
           alpha: 1,
-          rotation: Math.random() * 360,
-          vr: (Math.random() - 0.5) * 12,
+          rotation: Math.random() * 6.283,
+          vr: (Math.random() - 0.5) * 0.22,
         });
       }
 
       if (!this.rafId) {
+        this.canvas.style.display = 'block';
         this.animate();
       }
     }
@@ -97,36 +104,40 @@
     animate() {
       if (!this.ctx || !this.canvas) return;
       const ctx = this.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
       for (let i = this.particles.length - 1; i >= 0; i -= 1) {
         const p = this.particles[i];
         p.x += p.vx;
         p.y += p.vy;
-        p.vy += 0.24; // gravity
+        p.vy += 0.25;
         p.vx *= 0.985;
         p.rotation += p.vr;
-        p.alpha -= 0.016;
+        p.alpha -= 0.022;
 
         if (p.alpha <= 0 || p.y > this.canvas.height + 30) {
           this.particles.splice(i, 1);
           continue;
         }
 
-        ctx.save();
+        const cos = Math.cos(p.rotation);
+        const sin = Math.sin(p.rotation);
         ctx.globalAlpha = p.alpha;
-        ctx.translate(p.x, p.y);
-        ctx.rotate((p.rotation * Math.PI) / 180);
+        ctx.setTransform(cos, sin, -sin, cos, p.x, p.y);
         ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.65);
-        ctx.restore();
+        ctx.fillRect(-p.size * 0.5, -p.size * 0.32, p.size, p.size * 0.65);
       }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
 
       if (this.particles.length > 0) {
         this.rafId = requestAnimationFrame(() => this.animate());
       } else {
         this.rafId = null;
         ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.canvas.style.display = 'none';
       }
     }
   }
@@ -146,6 +157,8 @@
       this.autoDrawTimer = null;
       this.spinTimer = null;
       this.speechTriggerTimer = null;
+      this.previousLatestNum = null;
+      this.boardRenderedCount = -1;
       this.cellElements = new Map();
 
       this.cacheElements();
@@ -153,10 +166,11 @@
       this.soundFx.setEnabled(this.settings.sfxEnabled);
 
       this.buildNumberBoard();
+      this.renderBoardVisibility();
       this.bindEvents();
       this.syncSettingsToUI();
       this.populateVoiceDropdown();
-      this.renderAll();
+      this.renderAll(true);
     }
 
     cacheElements() {
@@ -694,11 +708,16 @@
         return;
       }
 
-      // Cancel any currently speaking utterance and pending timers
-      this.announcer.stop();
       if (this.speechTriggerTimer) {
         clearTimeout(this.speechTriggerTimer);
         this.speechTriggerTimer = null;
+      }
+      if (this.isSpeaking || this.announcer.isBusy()) {
+        this.announcer.stop();
+      } else if (window.speechSynthesis && window.speechSynthesis.paused) {
+        try {
+          window.speechSynthesis.resume();
+        } catch (_) {}
       }
       this.setSpeakingState(false);
 
@@ -730,6 +749,7 @@
       this.el.orbRing.classList.add('spinning');
       this.el.currentNumber.classList.remove('placeholder');
       this.el.drawOrderBadge.classList.add('hidden');
+      this.el.bingoBadge.classList.toggle('hidden', !this.settings.bingoMode);
       this.el.speechPreviewText.textContent = 'กำลังสุ่มตัวเลขจากหมายเลขที่เหลือ...';
 
       const stepSpin = () => {
@@ -745,8 +765,9 @@
 
           this.el.currentNumber.textContent = String(previewNum);
           this.el.orbRing.dataset.band = previewBand.band;
-          this.el.bingoBadge.textContent = previewBand.letter;
-          this.el.bingoBadge.classList.toggle('hidden', !this.settings.bingoMode);
+          if (this.settings.bingoMode) {
+            this.el.bingoBadge.textContent = previewBand.letter;
+          }
 
           this.soundFx.playTick(progress);
 
@@ -779,20 +800,27 @@
 
       const isNoAnim = this.settings.spinSpeed === 'off';
       if (!isNoAnim) {
-        // Trigger landing pop animation
-        void this.el.orbRing.offsetWidth;
-        this.el.orbRing.classList.add('pop');
+        // Trigger landing pop animation without synchronous layout reflow
+        requestAnimationFrame(() => {
+          if (!this.isDrawing) {
+            this.el.orbRing.classList.add('pop');
+          }
+        });
       }
 
-      // Audio chime + confetti
-      const orbRect = this.el.orbRing.getBoundingClientRect();
+      // Audio chime + lightweight confetti
       if (isRoundComplete) {
         this.soundFx.playCompleteFanfare();
-        if (!isNoAnim) this.confetti.launch(110, orbRect);
+        if (!isNoAnim) {
+          this.confetti.launch(80, this.el.orbRing.getBoundingClientRect());
+        }
         this.stopAutoDraw();
       } else {
         this.soundFx.playRevealChime();
-        if (!isNoAnim) this.confetti.launch(40, orbRect);
+        if (!isNoAnim) {
+          const burstSize = this.autoDrawActive ? 16 : 32;
+          this.confetti.launch(burstSize, this.el.orbRing.getBoundingClientRect());
+        }
       }
 
       // Speak via AI after brief gap so chime doesn't mask the first word
@@ -805,7 +833,7 @@
       this.el.speechPreviewText.textContent = displayText;
 
       if (this.settings.voiceEnabled) {
-        const speechDelay = this.settings.sfxEnabled ? 130 : 20;
+        const speechDelay = this.settings.sfxEnabled ? 160 : 20;
         this.speechTriggerTimer = setTimeout(() => {
           this.speechTriggerTimer = null;
           this.speakText(speechText, () => {
@@ -959,14 +987,13 @@
 
       this.el.orbRing.classList.remove('spinning', 'pop');
       this.el.speechPreviewText.textContent = 'เริ่มรอบใหม่แล้ว กดปุ่ม “จับตัวเลขสุ่ม” เพื่อเริ่มต้น (1–75)';
-      this.renderAll();
+      this.renderAll(true);
       this.showToast(`เริ่มรอบที่ ${this.state.roundNumber} เรียบร้อย (1–75 พร้อมสุ่มใหม่ทั้งหมด)`, 'success');
     }
 
-    renderAll() {
+    renderAll(forceFullBoard = false) {
       this.renderStageHeaderAndOrb();
-      this.renderBoardVisibility();
-      this.renderBoardStates();
+      this.renderBoardStates(forceFullBoard);
       this.renderProgress();
       this.renderRecentList();
       this.updateControlsState();
@@ -1022,15 +1049,33 @@
       });
     }
 
-    renderBoardStates() {
+    renderBoardStates(forceFull = false) {
+      const drawn = this.state.drawnNumbers;
+      const len = drawn.length;
+      const latestNum = len > 0 ? drawn[len - 1] : null;
+
+      // Fast incremental path: only 2 cells change per normal draw
+      if (!forceFull && this.boardRenderedCount >= 0 && len - this.boardRenderedCount === 1) {
+        if (this.previousLatestNum !== null && this.previousLatestNum !== latestNum) {
+          const prevCell = this.cellElements.get(this.previousLatestNum);
+          if (prevCell) prevCell.classList.remove('latest');
+        }
+        if (latestNum !== null) {
+          const latestCell = this.cellElements.get(latestNum);
+          if (latestCell) {
+            latestCell.classList.add('drawn', 'latest');
+            latestCell.title = `หมายเลข ${latestNum} — จับแล้ว (ลำดับที่ ${len})`;
+          }
+        }
+        this.previousLatestNum = latestNum;
+        this.boardRenderedCount = len;
+        return;
+      }
+
       const orderMap = new Map();
-      this.state.drawnNumbers.forEach((num, idx) => {
+      drawn.forEach((num, idx) => {
         orderMap.set(num, idx + 1);
       });
-
-      const latestNum = this.state.drawnNumbers.length > 0
-        ? this.state.drawnNumbers[this.state.drawnNumbers.length - 1]
-        : null;
 
       for (let n = 1; n <= TOTAL_NUMBERS; n += 1) {
         const cell = this.cellElements.get(n);
@@ -1046,6 +1091,9 @@
           ? `หมายเลข ${n} — จับแล้ว (ลำดับที่ ${order})`
           : `หมายเลข ${n} — ยังไม่ถูกจับ`;
       }
+
+      this.previousLatestNum = latestNum;
+      this.boardRenderedCount = len;
     }
 
     renderProgress() {

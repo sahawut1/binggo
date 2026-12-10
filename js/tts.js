@@ -234,7 +234,10 @@
       this.activeObjectUrl = null;
       this.activeAbortController = null;
       this.speakTimer = null;
+      this.startGuardTimer = null;
+      this.retryTimer = null;
       this.watchdogTimer = null;
+      this.lastCancelAt = 0;
       this.speakSessionId = 0;
       this.onVoicesUpdated = null;
 
@@ -282,12 +285,32 @@
       return this.getVoices().some((v) => (v.lang || '').toLowerCase().startsWith('th'));
     }
 
+    isBusy() {
+      return Boolean(
+        this.activeUtterance ||
+        this.activeAudio ||
+        this.activeAbortController ||
+        this.speakTimer ||
+        this.startGuardTimer ||
+        this.retryTimer ||
+        (this.synth && (this.synth.speaking || this.synth.pending))
+      );
+    }
+
     stop() {
       this.speakSessionId += 1;
 
       if (this.speakTimer) {
         clearTimeout(this.speakTimer);
         this.speakTimer = null;
+      }
+      if (this.startGuardTimer) {
+        clearTimeout(this.startGuardTimer);
+        this.startGuardTimer = null;
+      }
+      if (this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
       }
       if (this.watchdogTimer) {
         clearTimeout(this.watchdogTimer);
@@ -310,9 +333,10 @@
         URL.revokeObjectURL(this.activeObjectUrl);
         this.activeObjectUrl = null;
       }
-      if (this.synth) {
+      if (this.synth && (this.synth.speaking || this.synth.pending)) {
         try {
           this.synth.cancel();
+          this.lastCancelAt = Date.now();
         } catch (_) {
           // ignore cancel error
         }
@@ -447,13 +471,25 @@
         }
 
         let settled = false;
-        const finish = () => {
-          if (settled) return;
-          settled = true;
+        const clearSpeechTimers = () => {
+          if (this.startGuardTimer) {
+            clearTimeout(this.startGuardTimer);
+            this.startGuardTimer = null;
+          }
+          if (this.retryTimer) {
+            clearTimeout(this.retryTimer);
+            this.retryTimer = null;
+          }
           if (this.watchdogTimer) {
             clearTimeout(this.watchdogTimer);
             this.watchdogTimer = null;
           }
+        };
+
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearSpeechTimers();
           if (this.activeUtterance && sessionId === this.speakSessionId) {
             this.activeUtterance = null;
           }
@@ -463,13 +499,13 @@
           resolve();
         };
 
-        // Brief delay after cancel() avoids Chrome dropping the next utterance
-        this.speakTimer = setTimeout(() => {
-          this.speakTimer = null;
-          if (sessionId !== this.speakSessionId) {
+        const attemptSpeak = (attempt = 0) => {
+          if (settled || sessionId !== this.speakSessionId) {
             finish();
             return;
           }
+
+          clearSpeechTimers();
 
           const utterance = new SpeechSynthesisUtterance(text);
           const selectedVoice = this.getBestVoice(settings.voiceURI);
@@ -485,28 +521,92 @@
           utterance.pitch = Number(settings.speechPitch) || 1.0;
           utterance.volume = 1.0;
 
+          let hasStarted = false;
+
           utterance.onstart = () => {
+            hasStarted = true;
+            if (this.startGuardTimer) {
+              clearTimeout(this.startGuardTimer);
+              this.startGuardTimer = null;
+            }
             if (typeof onStart === 'function' && sessionId === this.speakSessionId) {
               onStart();
             }
           };
-          utterance.onend = finish;
-          utterance.onerror = finish;
+
+          utterance.onend = () => {
+            finish();
+          };
+
+          utterance.onerror = (ev) => {
+            if (settled || sessionId !== this.speakSessionId) return;
+            const errType = ev && ev.error ? ev.error : '';
+            if (attempt === 0 && errType !== 'canceled' && errType !== 'interrupted') {
+              clearSpeechTimers();
+              try {
+                if (this.synth.speaking || this.synth.pending) {
+                  this.synth.cancel();
+                  this.lastCancelAt = Date.now();
+                }
+              } catch (_) {}
+              this.retryTimer = setTimeout(() => {
+                this.retryTimer = null;
+                attemptSpeak(1);
+              }, 130);
+              return;
+            }
+            finish();
+          };
 
           this.activeUtterance = utterance;
 
-          // Safety watchdog so auto-draw never stalls if browser fails to emit onend
-          this.watchdogTimer = setTimeout(finish, 12000);
+          // Recover cleanly if Chromium drops or stalls the utterance before onstart
+          this.startGuardTimer = setTimeout(() => {
+            this.startGuardTimer = null;
+            if (hasStarted || settled || sessionId !== this.speakSessionId) return;
+
+            try {
+              if (this.synth.speaking || this.synth.pending) {
+                this.synth.cancel();
+                this.lastCancelAt = Date.now();
+              }
+            } catch (_) {}
+
+            if (attempt === 0) {
+              if (this.watchdogTimer) {
+                clearTimeout(this.watchdogTimer);
+                this.watchdogTimer = null;
+              }
+              this.retryTimer = setTimeout(() => {
+                this.retryTimer = null;
+                attemptSpeak(1);
+              }, 140);
+            } else {
+              finish();
+            }
+          }, 2200);
+
+          const maxDurationMs = Math.min(10000, Math.max(4500, String(text).length * 260));
+          this.watchdogTimer = setTimeout(finish, maxDurationMs);
 
           try {
-            this.synth.speak(utterance);
             if (this.synth.paused) {
               this.synth.resume();
             }
+            this.synth.speak(utterance);
           } catch (_) {
             finish();
           }
-        }, 45);
+        };
+
+        // Only wait after cancel() if an active stream was actually interrupted
+        const sinceCancel = Date.now() - this.lastCancelAt;
+        const initialDelay = sinceCancel < 110 ? 115 - sinceCancel : 15;
+
+        this.speakTimer = setTimeout(() => {
+          this.speakTimer = null;
+          attemptSpeak(0);
+        }, initialDelay);
       });
     }
   }
